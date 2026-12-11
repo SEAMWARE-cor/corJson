@@ -808,7 +808,7 @@ static void corJsonFastRender2(RenderBuffer* rBufP, CorNode* nodeP, bool inVec)
 //
 // corJsonFastRender -
 //
-void corJsonFastRender(CorNode* nodeP, char* buf)
+int corJsonFastRender(CorNode* nodeP, char* buf)
 {
   RenderBuffer  rBuf  = { buf, 0 };
   RenderBuffer* rBufP = &rBuf;
@@ -821,7 +821,7 @@ void corJsonFastRender(CorNode* nodeP, char* buf)
     corJsonFastRender2(&rBuf, nodeP, true);
     nodeP->next = nextP;
     rBufP->buf[rBufP->bytesUsed] = 0;
-    return;
+    return rBufP->bytesUsed;
   }
 
   CorNode* childP = nodeP->value.head;
@@ -845,4 +845,6 @@ void corJsonFastRender(CorNode* nodeP, char* buf)
 
   // NULL terminate string
   rBufP->buf[rBufP->bytesUsed] = 0;
+
+  return rBufP->bytesUsed;
 }
