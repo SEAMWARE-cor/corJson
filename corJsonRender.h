@@ -19,6 +19,6 @@
 // corJsonRender - render JSON tree to string buffer
 //
 extern void corJsonRender(CorJson* corJsonP, CorNode* nodeP, char* buf);
-extern void corJsonFastRender(CorNode* nodeP, char* buf);
+extern int  corJsonFastRender(CorNode* nodeP, char* buf);    // the bytes written, the NUL not counted
 
 #endif  // CORJSON_RENDER_H_

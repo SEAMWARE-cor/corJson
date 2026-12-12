@@ -72,6 +72,33 @@ static int countFloatSize(double d)
 
 // -----------------------------------------------------------------------------
 //
+// corJsonEscapeLen - what each byte of a string takes rendered in JSON: 1, 2 for the escapes \" \\ \n \r \t \b \f,
+// 6 for any other control character (\u00XX) - and 0 for the NUL that ends the string
+//
+const unsigned char corJsonEscapeLen[256] =
+{
+  0, 6, 6, 6, 6, 6, 6, 6, 2, 2, 2, 6, 2, 2, 6, 6,   // 0x00
+  6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,   // 0x10
+  1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0x20
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0x30
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0x40
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1,   // 0x50
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0x60
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0x70
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0x80
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0x90
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0xa0
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0xb0
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0xc0
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0xd0
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 0xe0
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1   // 0xf0
+};
+
+
+
+// -----------------------------------------------------------------------------
+//
 // escapedStringLen - like strlen but accounts for JSON escape expansion
 //
 static int escapedStringLen(const char* s)
@@ -79,20 +106,14 @@ static int escapedStringLen(const char* s)
   if (s == NULL)
     return 0;
 
-  int len = 0;
+  const unsigned char* sP  = (const unsigned char*) s;
+  int                  len = 0;
+  int                  cLen;
 
-  while (*s != 0)
+  while ((cLen = corJsonEscapeLen[*sP]) != 0)
   {
-    unsigned char c = (unsigned char) *s;
-
-    if (c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t' || c == '\b' || c == '\f')
-      len += 2;
-    else if (c < 0x20)
-      len += 6;  // \u00XX
-    else
-      len += 1;
-
-    ++s;
+    len += cLen;
+    ++sP;
   }
 
   return len;

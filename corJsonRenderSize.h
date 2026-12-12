@@ -16,6 +16,14 @@
 
 // -----------------------------------------------------------------------------
 //
+// corJsonEscapeLen - the rendered length of each byte of a string: 1, 2 (\" \\ \n ...), 6 (\u00XX); 0 for the NUL
+//
+extern const unsigned char corJsonEscapeLen[256];
+
+
+
+// -----------------------------------------------------------------------------
+//
 // corJsonRenderSize - calculate size needed for JSON render of a CorNode
 //
 extern int corJsonRenderSize(CorJson* corJsonP, CorNode* nodeP);

@@ -17,6 +17,7 @@
 #include "corAlloc/corAlloc.h"          // corAlloc
 #include "corJson/corJsonTraceLevels.h"        // Trace Levels for the kjson library
 #include "corJson/CorJson.h"                // CorJson struct
+#include "corJson/corJsonRenderSize.h"         // corJsonEscapeLen
 #include "corJson/corJsonRender.h"             // Own Interface
 
 
@@ -199,37 +200,57 @@ do {                                             \
 //
 // pushEscapedStringF - push a string with JSON escaping for special characters
 //
+// The bytes that need no escaping (corJsonEscapeLen 1) are copied a run at a time; the run ends at the NUL or at a
+// byte to escape. The output position is kept in a local while the string is pushed.
+//
 static void pushEscapedStringF(RenderBuffer* bP, const char* s)
 {
-  const char* ss = (s == NULL) ? "" : s;
+  if (s == NULL)
+    return;
 
-  while (*ss != 0)
+  const unsigned char* sP   = (const unsigned char*) s;
+  char*                outP = &bP->buf[bP->bytesUsed];
+
+  while (true)
   {
-    unsigned char c = (unsigned char) *ss;
+    const unsigned char* runP = sP;
 
-    if      (c == '"')   { bP->buf[bP->bytesUsed++] = '\\'; bP->buf[bP->bytesUsed++] = '"';  }
-    else if (c == '\\')  { bP->buf[bP->bytesUsed++] = '\\'; bP->buf[bP->bytesUsed++] = '\\'; }
-    else if (c == '\n')  { bP->buf[bP->bytesUsed++] = '\\'; bP->buf[bP->bytesUsed++] = 'n';  }
-    else if (c == '\r')  { bP->buf[bP->bytesUsed++] = '\\'; bP->buf[bP->bytesUsed++] = 'r';  }
-    else if (c == '\t')  { bP->buf[bP->bytesUsed++] = '\\'; bP->buf[bP->bytesUsed++] = 't';  }
-    else if (c == '\b')  { bP->buf[bP->bytesUsed++] = '\\'; bP->buf[bP->bytesUsed++] = 'b';  }
-    else if (c == '\f')  { bP->buf[bP->bytesUsed++] = '\\'; bP->buf[bP->bytesUsed++] = 'f';  }
-    else if (c < 0x20)
+    while (corJsonEscapeLen[*sP] == 1)
+      ++sP;
+
+    size_t runLen = sP - runP;
+    memcpy(outP, runP, runLen);
+    outP += runLen;
+
+    unsigned char c = *sP;
+
+    if (c == 0)
+      break;
+
+    *outP++ = '\\';
+
+    switch (c)
     {
-      bP->buf[bP->bytesUsed++] = '\\';
-      bP->buf[bP->bytesUsed++] = 'u';
-      bP->buf[bP->bytesUsed++] = '0';
-      bP->buf[bP->bytesUsed++] = '0';
-      bP->buf[bP->bytesUsed++] = "0123456789abcdef"[(c >> 4) & 0xF];
-      bP->buf[bP->bytesUsed++] = "0123456789abcdef"[c & 0xF];
-    }
-    else
-    {
-      bP->buf[bP->bytesUsed++] = *ss;
+    case '"':  *outP++ = '"';  break;
+    case '\\': *outP++ = '\\'; break;
+    case '\n': *outP++ = 'n';  break;
+    case '\r': *outP++ = 'r';  break;
+    case '\t': *outP++ = 't';  break;
+    case '\b': *outP++ = 'b';  break;
+    case '\f': *outP++ = 'f';  break;
+    default:
+      *outP++ = 'u';
+      *outP++ = '0';
+      *outP++ = '0';
+      *outP++ = "0123456789abcdef"[(c >> 4) & 0xF];
+      *outP++ = "0123456789abcdef"[c & 0xF];
+      break;
     }
 
-    ++ss;
+    ++sP;
   }
+
+  bP->bytesUsed = outP - bP->buf;
 }
 
 
@@ -787,7 +808,7 @@ static void corJsonFastRender2(RenderBuffer* rBufP, CorNode* nodeP, bool inVec)
 //
 // corJsonFastRender -
 //
-void corJsonFastRender(CorNode* nodeP, char* buf)
+int corJsonFastRender(CorNode* nodeP, char* buf)
 {
   RenderBuffer  rBuf  = { buf, 0 };
   RenderBuffer* rBufP = &rBuf;
@@ -800,7 +821,7 @@ void corJsonFastRender(CorNode* nodeP, char* buf)
     corJsonFastRender2(&rBuf, nodeP, true);
     nodeP->next = nextP;
     rBufP->buf[rBufP->bytesUsed] = 0;
-    return;
+    return rBufP->bytesUsed;
   }
 
   CorNode* childP = nodeP->value.head;
@@ -824,4 +845,6 @@ void corJsonFastRender(CorNode* nodeP, char* buf)
 
   // NULL terminate string
   rBufP->buf[rBufP->bytesUsed] = 0;
+
+  return rBufP->bytesUsed;
 }
