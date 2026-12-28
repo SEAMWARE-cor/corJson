@@ -303,8 +303,7 @@ int corJsonRenderSize(CorJson* corJsonP, CorNode* nodeP)
 {
   long long accumulatedSize = 3;  // Adding 3 bytes as "extra"
 
-  if (corJsonP->spacesPerIndent != 0)
-    corJsonIndentLevelInit(corJsonP);
+  corJsonIndentLevelInit(corJsonP);
 
   if ((nodeP->type != CorObject) && (nodeP->type != CorArray))
   {

@@ -697,8 +697,7 @@ void corJsonRender(CorJson* corJsonP, CorNode* nodeP, char* buf)
   RenderBuffer  rBuf  = { buf, 0 };
   RenderBuffer* rBufP = &rBuf;
 
-  if (corJsonP->spacesPerIndent != 0)
-    corJsonIndentLevelInit(corJsonP);
+  corJsonIndentLevelInit(corJsonP);
 
   // memset(buf, 0, bufLen);  // FIXME: Not necessary if the buffer is correctly zero-terminated after finishing
 
