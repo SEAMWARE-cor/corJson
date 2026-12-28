@@ -7,6 +7,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 //
+#include <limits.h>                     // INT_MAX
 #include <stdio.h>                      // printf
 #include <string.h>                     // memset
 
@@ -78,14 +79,21 @@ void corJsonIndentLevelInit(CorJson* corJsonP)
     return;
   }
 
-  //
-  // Just in case ...
-  //
-  if (corJsonP->indentLevelBufferReady == true)
+  if (corJsonP->spacesPerIndent < 0)
   {
+    corJsonP->spacesPerIndent = 0;
     return;
   }
 
+  //
+  // Ready already? The last string tells the spacesPerIndent it was made for: a user can set another one between two renders
+  //
+  int lastLevel = corJsonP->maxIndentLevel - 1;
+
+  if ((corJsonP->indentLevelBufferReady == true) && (strlen(corJsonP->iVec[lastLevel]) == (size_t) lastLevel * corJsonP->spacesPerIndent))
+  {
+    return;
+  }
 
   //
   // First thing to do is to decide size of buffer according to:
@@ -96,15 +104,21 @@ void corJsonIndentLevelInit(CorJson* corJsonP)
   // And, we need ONE string per Indent Level, the first one of the length
   // spacesPerIndent + 1, next one with the length spacesPerIndent*2+1, etc
   //
-  int bytesForIndentVector  = corJsonP->maxIndentLevel * sizeof(char*);
-  int bytesForIndentStrings = 0;
-  int ilev                  = 1;
+  int       bytesForIndentVector  = corJsonP->maxIndentLevel * sizeof(char*);
+  long long bytesForIndentStrings = 0;
+  int       ilev                  = 1;
 
   while (ilev < corJsonP->maxIndentLevel)
   {
     // printf("Level %d: bytes: %d\n", ilev, corJsonP->spacesPerIndent * ilev + 1);
-    bytesForIndentStrings += corJsonP->spacesPerIndent * ilev + 1;
+    bytesForIndentStrings += (long long) corJsonP->spacesPerIndent * ilev + 1;
     ++ilev;
+  }
+
+  if (bytesForIndentStrings > INT_MAX)
+  {
+    corJsonP->spacesPerIndent = 0;   // as when there is no memory for it
+    return;
   }
 
   // Now we can allocate
