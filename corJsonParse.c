@@ -714,10 +714,6 @@ static CorJsonStatus corJsonParseValue(CorJson* corJsonP, CorNode* nodeP COR_JSO
     COR_JSON_ERR(corJsonP, 1);
     return CorJsonParseError;
   }
-
-  COR_E("PARSE ERROR");
-  COR_JSON_ERR(corJsonP, 1);
-  return CorJsonParseError;
 }
 
 
@@ -891,61 +887,49 @@ static CorNode* corJsonParseMember(CorJson* corJsonP, CorNode* objectP)
 
 // -----------------------------------------------------------------------------
 //
-// corJsonParseArrayMember -
+// corJsonParseArrayMember - the next value of an array: corJsonParseArray has seen that it is not the ']'
 //
 static CorNode* corJsonParseArrayMember(CorJson* corJsonP, CorNode* arrayP)
 {
-  EAT_WHITESPACE(corJsonP->jsonP);
-
-  // NOT Empty array?
-  if (*corJsonP->jsonP != ']')
-  {
-    CorNode* nodeP;
+  CorNode* nodeP;
 
 #ifndef COR_JSON_DOM_ON
-    CorNode node;
-    nodeP = &node;
+  CorNode node;
+  nodeP = &node;
 #else
-    nodeP = (CorNode*) corAlloc(corJsonP->kallocP, sizeof(CorNode));
-    if (nodeP == NULL)
-    {
-      corJsonP->status = CorJsonAllocError;
-      corJsonErrorStringSet(corJsonP, "JSON Parse Error: out of memory");
-      return NULL;
-    }
-    memset(nodeP, 0, sizeof(CorNode));
+  nodeP = (CorNode*) corAlloc(corJsonP->kallocP, sizeof(CorNode));
+  if (nodeP == NULL)
+  {
+    corJsonP->status = CorJsonAllocError;
+    corJsonErrorStringSet(corJsonP, "JSON Parse Error: out of memory");
+    return NULL;
+  }
+  memset(nodeP, 0, sizeof(CorNode));
+
+  // Add node to its container (arrayP)
+  if (arrayP->value.head != NULL)
+    arrayP->value.tail->next = nodeP;
+  else
+    arrayP->value.head = nodeP;
+
+  // Point to the last child
+  arrayP->value.tail = nodeP;
 #endif
 
-#ifdef COR_JSON_DOM_ON
-    // Add node to its container (arrayP)
-    if (arrayP->value.head != NULL)
-      arrayP->value.tail->next = nodeP;
-    else
-      arrayP->value.head = nodeP;
-
-    // Point to the last child
-    arrayP->value.tail = nodeP;
-#endif
-
-    CorJsonStatus s;
-    COR_T(CorJsonTlParseObject, "corJsonParseArrayMember calling corJsonParseValue");
-    if ((s = corJsonParseValue(corJsonP, nodeP COR_JSON_IN_ARRAY_TRUE)) != CorJsonOk)
-    {
-      COR_E("corJsonParseValue returned %s for node '%s'", corJsonStatus(s), nodeP->name);
-      COR_JSON_ERR(corJsonP, 1);
-      return NULL;
-    }
-
-#ifdef KJ_LOG_ON
-    char v[64];
-    COR_T(CorJsonTlParseObject, "Parsed an ARRAY-member: '%s'", corTreeValue(nodeP, v, 64));
-#endif
-    return nodeP;
+  CorJsonStatus s;
+  COR_T(CorJsonTlParseObject, "corJsonParseArrayMember calling corJsonParseValue");
+  if ((s = corJsonParseValue(corJsonP, nodeP COR_JSON_IN_ARRAY_TRUE)) != CorJsonOk)
+  {
+    COR_E("corJsonParseValue returned %s for node '%s'", corJsonStatus(s), nodeP->name);
+    COR_JSON_ERR(corJsonP, 1);
+    return NULL;
   }
 
-  ++corJsonP->jsonP;
-
-  return arrayP;
+#ifdef KJ_LOG_ON
+  char v[64];
+  COR_T(CorJsonTlParseObject, "Parsed an ARRAY-member: '%s'", corTreeValue(nodeP, v, 64));
+#endif
+  return nodeP;
 }
 
 
@@ -1034,13 +1018,6 @@ static CorNode* corJsonParseArray(CorJson* corJsonP, CorNode* arrNode COR_JSON_I
 
   while (1)
   {
-    if (*corJsonP->jsonP == ']')
-    {
-      ++corJsonP->jsonP;
-      COR_JSON_SAX(corJsonP, CorJsonArrayEnd, arrNode->name, NULL, inArray);
-      return arrNode;
-    }
-
     if (corJsonParseArrayMember(corJsonP, arrNode) == NULL)
     {
       COR_T(CorJsonTlParseArray, "Error parsing ArrayMember");
