@@ -345,41 +345,29 @@ int corJsonRenderSize(CorJson* corJsonP, CorNode* nodeP)
 //
 // fastRenderSize -
 //
-static void fastRenderSize(long long* accumulatedSizeP, CorNode* nodeP, bool inVec)
+static long long fastRenderSize(CorNode* nodeP, bool inVec)
 {
+  long long size = (nodeP->next != NULL)? 1 : 0;  // ','
+
   if (inVec == false)
-    *accumulatedSizeP += escapedStringLen(nodeP->name) + 3; // "NAME":
+    size += escapedStringLen(nodeP->name) + 3; // "NAME":
 
-  if (nodeP->type == CorObject)
+  if ((nodeP->type == CorObject) || (nodeP->type == CorArray))
   {
-    *accumulatedSizeP += 2;  // '{' + '}'
+    bool isVec = (nodeP->type == CorArray)? true : false;
 
-    CorNode* nP = nodeP->value.head;
-    while (nP != NULL)
-    {
-      fastRenderSize(accumulatedSizeP, nP, false);
-      nP = nP->next;
-    }
+    size += 2;  // '{' + '}' or '[' + ']'
+
+    for (CorNode* nP = nodeP->value.head; nP != NULL; nP = nP->next)
+      size += fastRenderSize(nP, isVec);
   }
-  else if (nodeP->type == CorArray)
-  {
-    *accumulatedSizeP += 2;  // '[' + ']'
+  else if (nodeP->type == CorString)   size += (nodeP->value.s != NULL)? escapedStringLen(nodeP->value.s) + 2 : 4;  // "VALUE" or null
+  else if (nodeP->type == CorInt)      size += countIntSize(nodeP->value.i);
+  else if (nodeP->type == CorFloat)    size += countFloatSize(nodeP->value.f);
+  else if (nodeP->type == CorBoolean)  size += (nodeP->value.b == true)? 4 : 5;
+  else if (nodeP->type == CorNull)     size += 4;
 
-    CorNode* nP = nodeP->value.head;
-    while (nP != NULL)
-    {
-      fastRenderSize(accumulatedSizeP, nP, true);
-      nP = nP->next;
-    }
-  }
-  else if (nodeP->type == CorString)   *accumulatedSizeP += (nodeP->value.s != NULL)? escapedStringLen(nodeP->value.s) + 2 : 4;  // "VALUE" or null
-  else if (nodeP->type == CorInt)      *accumulatedSizeP += countIntSize(nodeP->value.i);
-  else if (nodeP->type == CorFloat)    *accumulatedSizeP += countFloatSize(nodeP->value.f);
-  else if (nodeP->type == CorBoolean)  *accumulatedSizeP += (nodeP->value.b == true)? 4 : 5;
-  else if (nodeP->type == CorNull)     *accumulatedSizeP += 4;
-
-  if (nodeP->next != NULL)
-    *accumulatedSizeP += 1;  // ','
+  return size;
 }
 
 
@@ -393,10 +381,7 @@ int corJsonFastRenderSize(CorNode* nodeP)
   long long accumulatedSize = 3;  // Adding 3 bytes as "extra"
 
   if ((nodeP->type != CorObject) && (nodeP->type != CorArray))
-  {
-    fastRenderSize(&accumulatedSize, nodeP, true);
-    return sizeAsInt(accumulatedSize);
-  }
+    return sizeAsInt(accumulatedSize + fastRenderSize(nodeP, true));
 
   CorNode* childP = nodeP->value.head;
   bool   isVec  = (nodeP->type == CorArray)? true : false;
@@ -405,7 +390,7 @@ int corJsonFastRenderSize(CorNode* nodeP)
 
   while (childP != NULL)
   {
-    fastRenderSize(&accumulatedSize, childP, isVec);
+    accumulatedSize += fastRenderSize(childP, isVec);
     childP = childP->next;
   }
 
