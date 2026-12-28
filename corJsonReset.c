@@ -18,7 +18,7 @@
 
 // -----------------------------------------------------------------------------
 //
-// corJsonReset - reset the KJson buffer, to get ready for a new parse
+// corJsonReset - everything as corJsonCreate leaves it, the configuration too; the allocator stays
 //
 CorJsonStatus corJsonReset(CorJson* corJsonP)
 {
@@ -28,7 +28,9 @@ CorJsonStatus corJsonReset(CorJson* corJsonP)
   corJsonP->tree                         = NULL;
 
   corJsonP->lineNo                       = 1;
+  corJsonP->errorPos                     = 0;
   corJsonP->errorString[0]               = 0;
+  corJsonP->status                       = CorJsonOk;
   corJsonP->errorReported                = false;
 
   corJsonP->saxF                         = NULL;
@@ -36,10 +38,12 @@ CorJsonStatus corJsonReset(CorJson* corJsonP)
   corJsonP->addF                         = NULL;
   corJsonP->keyF                         = NULL;
   corJsonP->keyDataP                     = NULL;
+  corJsonP->depth                        = 0;
 
   //
   // Configuration
   //
+  corJsonP->verbose                      = false;
   corJsonP->iStrings                     = NULL;
   corJsonP->iVec                         = NULL;
   corJsonP->indentLevelBufferReady       = false;
@@ -50,6 +54,10 @@ CorJsonStatus corJsonReset(CorJson* corJsonP)
   corJsonP->stringAfterColon             = COR_JSON_DEFAULT_STRING_AFTER_COLON;
   corJsonP->objectStartBracketOnNewLine  = COR_JSON_DEFAULT_OBJECT_START_BRACKET_ON_NEW_LINE;
   corJsonP->arrayStartBracketOnNewLine   = COR_JSON_DEFAULT_ARRAY_START_BRACKET_ON_NEW_LINE;
+  corJsonP->arraysOnOneLine              = false;
+  corJsonP->shortArraysOnOneLine         = false;
+  corJsonP->objectsOnOneLine             = false;
+  corJsonP->shortObjectsOnOneLine        = false;
   corJsonP->spaceAfterComma              = false;  // Only used temporarily in short arrays/objects on single line
   corJsonP->shortArrayMaxLen             = COR_JSON_DEFAULT_SHORT_ARRAY_MAX_LEN;
   corJsonP->shortObjectMaxLen            = COR_JSON_DEFAULT_SHORT_OBJECT_MAX_LEN;

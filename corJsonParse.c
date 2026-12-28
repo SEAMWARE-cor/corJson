@@ -1074,11 +1074,19 @@ CorNode* corJsonParse(CorJson* corJsonP, char* json)
 {
   COR_T(CorJsonTlParse, "Parsing '%s'", json);
 
-  corJsonP->status = CorJsonOk;
+  //
+  // A CorJson parses many texts: the error of the one before - its text, line and "reported" - is not this one's
+  //
+  corJsonP->status         = CorJsonOk;
+  corJsonP->errorString[0] = 0;
+  corJsonP->errorPos       = 0;
+  corJsonP->errorReported  = false;
+  corJsonP->lineNo         = 1;
 
   if ((json == NULL) || (*json == 0))
   {
     corJsonP->status = CorJsonParseError;
+    corJsonErrorStringSet(corJsonP, "JSON Parse Error: no JSON text");
     COR_RE(NULL, "no json buffer");
   }
 
@@ -1087,6 +1095,7 @@ CorNode* corJsonParse(CorJson* corJsonP, char* json)
   if (top == NULL)
   {
     corJsonP->status = CorJsonAllocError;
+    corJsonErrorStringSet(corJsonP, "JSON Parse Error: out of memory");
     COR_RE(NULL, "out of memory");
   }
 
