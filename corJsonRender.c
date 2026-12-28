@@ -398,48 +398,21 @@ static int renderedSize2(CorNode* nodeP, bool inVec)
 
 // -----------------------------------------------------------------------------
 //
-// renderedSize - size of rendered object
+// isShort - is the rendered size of an array/object maxLen at most?
 //
 // NOTE
 //   The nodeP must be either a CorObject or an CorArray.
 //   The code guarantees this, no check needed.
 //
-static int renderedSize(CorNode* nodeP)
+static bool isShort(CorNode* nodeP, int maxLen)
 {
-  bool isArray = (nodeP->type == CorArray)? true : false;
+  bool      isArray   = (nodeP->type == CorArray)? true : false;
+  long long totalSize = 2;  // Start and end brackets
 
-  CorNode*  nP        = nodeP->value.head;
-  int      totalSize = 2;  // Start and end brackets
-
-  while (nP != NULL)
-  {
+  for (CorNode* nP = nodeP->value.head; (nP != NULL) && (totalSize <= maxLen); nP = nP->next)
     totalSize += renderedSize2(nP, isArray);
-    nP = nP->next;
-  }
 
-  return totalSize;
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// arrayLen -
-//
-static int arrayLen(CorNode* arrayP)
-{
-  return renderedSize(arrayP);
-}
-
-
-
-// -----------------------------------------------------------------------------
-//
-// objectLen -
-//
-static int objectLen(CorNode* arrayP)
-{
-  return renderedSize(arrayP);
+  return totalSize <= maxLen;
 }
 
 
@@ -477,12 +450,7 @@ static void corJsonRender2(CorJson* corJsonP, RenderBuffer* rBufP, CorNode* node
     bool objectOnOneLine = false;
 
     if (corJsonP->shortObjectsOnOneLine)
-    {
-      int objectLength = objectLen(nodeP);
-
-      if (objectLength <= corJsonP->shortObjectMaxLen)
-        objectOnOneLine = true;
-    }
+      objectOnOneLine = isShort(nodeP, corJsonP->shortObjectMaxLen);
     else if (corJsonP->objectsOnOneLine == true)
       objectOnOneLine = true;
 
@@ -491,6 +459,7 @@ static void corJsonRender2(CorJson* corJsonP, RenderBuffer* rBufP, CorNode* node
       char*  savedNlString                    = corJsonP->nlString;
       bool  savedObjectStartBracketOnNewLine = corJsonP->objectStartBracketOnNewLine;
       bool  savedArrayStartBracketOnNewLine  = corJsonP->arrayStartBracketOnNewLine;
+      bool  savedSpaceAfterComma             = corJsonP->spaceAfterComma;
 
       corJsonP->nlString                    = "";
       corJsonP->objectStartBracketOnNewLine = false;
@@ -512,7 +481,7 @@ static void corJsonRender2(CorJson* corJsonP, RenderBuffer* rBufP, CorNode* node
       corJsonP->nlString                    = savedNlString;
       corJsonP->objectStartBracketOnNewLine = savedObjectStartBracketOnNewLine;
       corJsonP->arrayStartBracketOnNewLine  = savedArrayStartBracketOnNewLine;
-      corJsonP->spaceAfterComma             = false;
+      corJsonP->spaceAfterComma             = savedSpaceAfterComma;
     }
     else
     {
@@ -560,12 +529,7 @@ static void corJsonRender2(CorJson* corJsonP, RenderBuffer* rBufP, CorNode* node
     bool arrayOnOneLine = false;
 
     if (corJsonP->shortArraysOnOneLine == true)
-    {
-      int arrayLength = arrayLen(nodeP);
-
-      if (arrayLength <= corJsonP->shortArrayMaxLen)
-        arrayOnOneLine = true;
-    }
+      arrayOnOneLine = isShort(nodeP, corJsonP->shortArrayMaxLen);
     else if (corJsonP->arraysOnOneLine == true)
       arrayOnOneLine = true;
 
@@ -574,6 +538,7 @@ static void corJsonRender2(CorJson* corJsonP, RenderBuffer* rBufP, CorNode* node
       char*  savedNlString                    = corJsonP->nlString;
       bool  savedObjectStartBracketOnNewLine = corJsonP->objectStartBracketOnNewLine;
       bool  savedArrayStartBracketOnNewLine  = corJsonP->arrayStartBracketOnNewLine;
+      bool  savedSpaceAfterComma             = corJsonP->spaceAfterComma;
 
       corJsonP->nlString                    = "";
       corJsonP->objectStartBracketOnNewLine = false;
@@ -595,7 +560,7 @@ static void corJsonRender2(CorJson* corJsonP, RenderBuffer* rBufP, CorNode* node
       corJsonP->nlString                    = savedNlString;
       corJsonP->objectStartBracketOnNewLine = savedObjectStartBracketOnNewLine;
       corJsonP->arrayStartBracketOnNewLine  = savedArrayStartBracketOnNewLine;
-      corJsonP->spaceAfterComma             = false;
+      corJsonP->spaceAfterComma             = savedSpaceAfterComma;
     }
     else
     {
