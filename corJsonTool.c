@@ -9,6 +9,7 @@
 //
 #define _POSIX_C_SOURCE 200809L              // strdup
 #include <fcntl.h>                           // open, O_RDWR
+#include <limits.h>                          // INT_MAX
 #include <unistd.h>                          // read, write, close
 #include <stdio.h>                           // printf
 #include <string.h>                          // strcmp
@@ -407,14 +408,6 @@ static void outputToFile(char* outFile, char* rBuf)
 
 // -----------------------------------------------------------------------------
 //
-// outputBuffer -
-//
-static char outputBuffer[BUF_SIZE];
-
-
-
-// -----------------------------------------------------------------------------
-//
 // bufPopulateFromFile -
 //
 int bufPopulateFromFile(char* jsonFile, int bufSize)
@@ -426,7 +419,7 @@ int bufPopulateFromFile(char* jsonFile, int bufSize)
     exit(51);
   }
 
-  if (s.st_size > bufSize)
+  if (s.st_size >= bufSize)      // The parser needs the NUL after the text
   {
     fprintf(stderr, "%s: json file '%s' too big (max is %dMb)\n", progName, jsonFile, COR_JSON_RENDER_MAX_MB);
     exit(52);
@@ -457,8 +450,12 @@ int bufPopulateFromFile(char* jsonFile, int bufSize)
 //
 // pipeRead -
 //
-int pipeRead(char* buf, int bufLen)
+// 'wait' - the JSON comes on stdin and nowhere else: a writer that has not started yet is waited for. If not, stdin is
+// only looked at. The buffer is never filled: the parser needs the NUL after the text.
+//
+int pipeRead(char* buf, int bufSize, bool wait)
 {
+  int    bufLen = bufSize - 1;
   int    fds;
   fd_set rFds;
 
@@ -471,7 +468,7 @@ int pipeRead(char* buf, int bufLen)
     FD_ZERO(&rFds);
     FD_SET(0, &rFds);
 
-    fds = select(1, &rFds, NULL, NULL, &tv);
+    fds = select(1, &rFds, NULL, NULL, (wait == true)? NULL : &tv);
     if ((fds == -1) && (errno != EINTR))
     {
       fprintf(stderr, "%s: select on stdin: %s\n", progName, strerror(errno));
@@ -675,7 +672,7 @@ int main(int argC, char* argV[])
   // Later on, if data comes in both via stdin and a file as CLI parameter,
   // we flag an error and die.
   //
-  int bufLen = pipeRead(jsonBuf, sizeof(jsonBuf));
+  int bufLen = pipeRead(jsonBuf, sizeof(jsonBuf), (jsonFile == NULL) && (isatty(0) == 0));
 
 
   //
@@ -715,8 +712,11 @@ int main(int argC, char* argV[])
   if (minimized == true)
     corJsonConfig(corJsonP, CorJsonConfigMinimized, NULL);
 
-  if (indentStep != NULL)
-    corJsonConfig(corJsonP, CorJsonConfigIndentStep, indentStep);
+  if ((indentStep != NULL) && (corJsonConfig(corJsonP, CorJsonConfigIndentStep, indentStep) != CorJsonOk))
+  {
+    fprintf(stderr, "%s: invalid value for -i: '%s'\n", progName, indentStep);
+    exit(CorJsonXInvalidOption);
+  }
 
   if (onelineOutput == true)
   {
@@ -817,6 +817,12 @@ int main(int argC, char* argV[])
   if (saxTest == true)  // No render if SAX test - output already out there
     return 0;
 
+  int   outputSize   = corJsonRenderSize(corJsonP, top);
+  char* outputBuffer = (outputSize < INT_MAX)? (char*) malloc(outputSize) : NULL;
+
+  if (outputBuffer == NULL)
+    COR_X(13, "the output is too big (%d bytes), or no memory for it", outputSize);
+
   COR_V("Calling corJsonRender");
   corJsonRender(corJsonP, top, outputBuffer);
   COR_V("Back from corJsonRender");
@@ -828,6 +834,7 @@ int main(int argC, char* argV[])
   else
     printf("%s\n", outputBuffer);
 
+  free(outputBuffer);
   corAllocBufferReset(&kalloc, false);
   return 0;
 }
