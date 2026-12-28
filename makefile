@@ -159,7 +159,7 @@ test-san:
 	obj/san/corJsonTest $(T)
 
 test-valgrind: $(TEST)
-	COR_TREE_HEAP=malloc valgrind -q --leak-check=full --errors-for-leak-kinds=definite,indirect --error-exitcode=9 $(TEST) $(T)
+	valgrind -q --leak-check=full --errors-for-leak-kinds=definite,indirect --error-exitcode=9 $(TEST) $(T)
 
 coverage:
 	@rm -rf obj/cov/*.gcda obj/cov/test/*.gcda
