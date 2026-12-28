@@ -863,7 +863,7 @@ static CorNode* corJsonParseMember(CorJson* corJsonP, CorNode* objectP)
   if (*corJsonP->jsonP != ':')
   {
     corJsonErrorStringSet(corJsonP, "JSON Parse Error: no colon found after name of member");
-    COR_E(corJsonP->errorString);
+    COR_E("%s", corJsonP->errorString);
     COR_JSON_ERR(corJsonP, 1);
     return NULL;
   }
@@ -875,7 +875,7 @@ static CorNode* corJsonParseMember(CorJson* corJsonP, CorNode* objectP)
   if (corJsonParseValue(corJsonP, nodeP COR_JSON_IN_ARRAY_FALSE) != CorJsonOk)
   {
     // corJsonP->errorString set by corJsonParseValue()
-    COR_E(corJsonP->errorString);
+    COR_E("%s", corJsonP->errorString);
     COR_JSON_ERR(corJsonP, 1);
     return NULL;
   }
@@ -964,7 +964,7 @@ static CorNode* corJsonParseObject(CorJson* corJsonP, CorNode* objNode COR_JSON_
     if (corJsonParseMember(corJsonP, objNode) == NULL)
     {
       COR_JSON_ERR(corJsonP, 1);
-      COR_E("corJsonParseMember returned NULL. Pos %d: '%s'", corJsonP->errorPos, corJsonP->jsonP);
+      COR_E("corJsonParseMember returned NULL. Pos %d: '%.80s'", corJsonP->errorPos, corJsonP->jsonP);
       return NULL;
     }
 
@@ -976,7 +976,7 @@ static CorNode* corJsonParseObject(CorJson* corJsonP, CorNode* objNode COR_JSON_
       if (corJsonP->errorString[0] == 0)
         corJsonErrorStringSet(corJsonP, "JSON Parse Error: expecting comma or end of object");
       COR_JSON_ERR(corJsonP, 1);
-      COR_E("Expected comma or end of object. Pos %d: '%s'", corJsonP->errorPos, corJsonP->jsonP);
+      COR_E("Expected comma or end of object. Pos %d: '%.80s'", corJsonP->errorPos, corJsonP->jsonP);
       return NULL;
     }
 
