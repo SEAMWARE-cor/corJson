@@ -674,6 +674,22 @@ static void corJsonRender2(CorJson* corJsonP, RenderBuffer* rBufP, CorNode* node
 
 // -----------------------------------------------------------------------------
 //
+// scalarCopy - what the renderers read of a scalar, without its sibling
+//
+// Not *toP = *fromP: a scalar can be allocated without value.tail (corTree/CorNode.h)
+//
+static void scalarCopy(CorNode* toP, CorNode* fromP)
+{
+  toP->name       = fromP->name;
+  toP->next       = NULL;
+  toP->type       = fromP->type;
+  toP->value.head = fromP->value.head;         // the 8 bytes of any scalar
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
 // corJsonRender - render JSON tree to string buffer
 //
 void corJsonRender(CorJson* corJsonP, CorNode* nodeP, char* buf)
@@ -690,13 +706,13 @@ void corJsonRender(CorJson* corJsonP, CorNode* nodeP, char* buf)
   {
     //
     // A scalar on its own: corJsonRender2 renders a member, and a member with a sibling ends in a comma -
-    // the node is rendered without its 'next', and the string terminated, as for a container
+    // a copy of the node, without its 'next', is rendered, and the string terminated, as for a container.
+    // The tree itself is only read: other threads may be reading it.
     //
-    CorNode* nextP = nodeP->next;
+    CorNode scalar;
 
-    nodeP->next = NULL;
-    corJsonRender2(corJsonP, &rBuf, nodeP, 0, true);
-    nodeP->next = nextP;
+    scalarCopy(&scalar, nodeP);
+    corJsonRender2(corJsonP, &rBuf, &scalar, 0, true);
     rBufP->buf[rBufP->bytesUsed] = 0;
     return;
   }
@@ -808,11 +824,10 @@ int corJsonFastRender(CorNode* nodeP, char* buf)
 
   if ((nodeP->type != CorObject) && (nodeP->type != CorArray))
   {
-    CorNode* nextP = nodeP->next;              // as in corJsonRender: the scalar alone, terminated
+    CorNode scalar;                            // as in corJsonRender: the scalar alone, terminated
 
-    nodeP->next = NULL;
-    corJsonFastRender2(&rBuf, nodeP, true);
-    nodeP->next = nextP;
+    scalarCopy(&scalar, nodeP);
+    corJsonFastRender2(&rBuf, &scalar, true);
     rBufP->buf[rBufP->bytesUsed] = 0;
     return rBufP->bytesUsed;
   }
