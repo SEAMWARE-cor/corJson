@@ -26,13 +26,15 @@ extern const unsigned char corJsonEscapeLen[256];
 //
 // corJsonRenderSize - calculate size needed for JSON render of a CorNode
 //
+// The size of the buffer to give corJsonRender, the NUL included. INT_MAX: the text does not fit an int - not to be rendered.
+//
 extern int corJsonRenderSize(CorJson* corJsonP, CorNode* nodeP);
 
 
 
 // -----------------------------------------------------------------------------
 //
-// corJsonFastRenderSize -
+// corJsonFastRenderSize - as corJsonRenderSize, for corJsonFastRender
 //
 extern int corJsonFastRenderSize(CorNode* nodeP);
 
