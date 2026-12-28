@@ -231,7 +231,7 @@ static void renderSize(CorJson* corJsonP, CorNode* nodeP, long long* accumulated
       *accumulatedSizeP += strlen(corJsonP->stringBeforeColon) + 1 + strlen(corJsonP->stringAfterColon);
     }
 
-    *accumulatedSizeP += 1 + escapedStringLen(nodeP->value.s) + 1;
+    *accumulatedSizeP += (nodeP->value.s != NULL)? 1 + escapedStringLen(nodeP->value.s) + 1 : 4;  // no string: null
   }
   else if (nodeP->type == CorInt)
   {
@@ -372,7 +372,7 @@ static void fastRenderSize(long long* accumulatedSizeP, CorNode* nodeP, bool inV
       nP = nP->next;
     }
   }
-  else if (nodeP->type == CorString)   *accumulatedSizeP += escapedStringLen(nodeP->value.s) + 2;  // "VALUE"
+  else if (nodeP->type == CorString)   *accumulatedSizeP += (nodeP->value.s != NULL)? escapedStringLen(nodeP->value.s) + 2 : 4;  // "VALUE" or null
   else if (nodeP->type == CorInt)      *accumulatedSizeP += countIntSize(nodeP->value.i);
   else if (nodeP->type == CorFloat)    *accumulatedSizeP += countFloatSize(nodeP->value.f);
   else if (nodeP->type == CorBoolean)  *accumulatedSizeP += (nodeP->value.b == true)? 4 : 5;

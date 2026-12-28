@@ -271,6 +271,24 @@ static void pushEscapedStringF(RenderBuffer* bP, const char* s)
 
 // -----------------------------------------------------------------------------
 //
+// pushStringValue - the value of a CorString: quoted and escaped, or null if there is no string (corTreeString(kaP, name, NULL))
+//
+#define pushStringValue(bP, s)                   \
+do {                                             \
+  if (s != NULL)                                 \
+  {                                              \
+    pushChar(bP, '"');                           \
+    pushEscapedStringF(bP, s);                   \
+    pushChar(bP, '"');                           \
+  }                                              \
+  else                                           \
+    pushString(bP, "null");                      \
+} while (0)
+
+
+
+// -----------------------------------------------------------------------------
+//
 // pushInt -
 //
 // A 64-bit integer needs 20 characters (-9223372036854775808) plus the NUL.
@@ -342,7 +360,7 @@ do {                                                                     \
 //
 static int renderedSize2(CorNode* nodeP, bool inVec)
 {
-  int extraForObject = (inVec == false)? strlen(nodeP->name) + 2 + 1 : 0;   // two double-quotes and a colon: 2+1
+  int extraForObject = ((inVec == false) && (nodeP->name != NULL))? strlen(nodeP->name) + 2 + 1 : 0;   // two double-quotes and a colon: 2+1
   int extraForComma  = (nodeP->next != NULL)? 1 : 0;
   int extra          = extraForObject + extraForComma;
 
@@ -361,7 +379,7 @@ static int renderedSize2(CorNode* nodeP, bool inVec)
     return extra + strlen(cv);
   }
   else if (nodeP->type == CorString)
-    return extra + strlen(nodeP->value.s);
+    return extra + ((nodeP->value.s != NULL)? strlen(nodeP->value.s) : 4);
   else if (nodeP->type == CorBoolean)
   {
     if (nodeP->value.b == true)
@@ -614,9 +632,7 @@ static void corJsonRender2(CorJson* corJsonP, RenderBuffer* rBufP, CorNode* node
       pushString(rBufP, corJsonP->stringAfterColon);  // Typical values: '', ' ', '\n'
     }
 
-    pushChar(rBufP, '"');
-    pushEscapedStringF(rBufP, nodeP->value.s);
-    pushChar(rBufP, '"');
+    pushStringValue(rBufP, nodeP->value.s);
   }
   else if (nodeP->type == CorInt)
   {
@@ -799,9 +815,7 @@ static void corJsonFastRender2(RenderBuffer* rBufP, CorNode* nodeP, bool inVec)
   }
   else if (nodeP->type == CorString)
   {
-    pushChar(rBufP, '"');
-    pushEscapedStringF(rBufP, nodeP->value.s);
-    pushChar(rBufP, '"');
+    pushStringValue(rBufP, nodeP->value.s);
   }
   else if (nodeP->type == CorInt)
     pushInt(rBufP, nodeP->value.i);
