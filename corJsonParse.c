@@ -171,7 +171,7 @@ static CorNode* corJsonParseArray(CorJson* corJsonP,  CorNode* arrNode COR_JSON_
 //
 // codepointToUtf8 - encode a Unicode codepoint as UTF-8
 //
-// Returns the number of bytes written (1-4), or 0 on error
+// Returns the number of bytes written (1-4). The codepoint is that of an escape or a surrogate pair: 0x10FFFF at most
 //
 static int codepointToUtf8(unsigned int cp, char* out)
 {
@@ -193,16 +193,34 @@ static int codepointToUtf8(unsigned int cp, char* out)
     out[2] = (char) (0x80 | (cp & 0x3F));
     return 3;
   }
-  else if (cp <= 0x10FFFF)
+
+  out[0] = (char) (0xF0 | (cp >> 18));
+  out[1] = (char) (0x80 | ((cp >> 12) & 0x3F));
+  out[2] = (char) (0x80 | ((cp >> 6) & 0x3F));
+  out[3] = (char) (0x80 | (cp & 0x3F));
+  return 4;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// hex4 - the value of four hex digits; false if they are not
+//
+// Read one at a time: the text may end - with its NUL - before the fourth
+//
+static bool hex4(const char* s, unsigned int* valueP)
+{
+  *valueP = 0;
+
+  for (int ix = 0; ix < 4; ix++)
   {
-    out[0] = (char) (0xF0 | (cp >> 18));
-    out[1] = (char) (0x80 | ((cp >> 12) & 0x3F));
-    out[2] = (char) (0x80 | ((cp >> 6) & 0x3F));
-    out[3] = (char) (0x80 | (cp & 0x3F));
-    return 4;
+    if (!isHexDigit(s[ix]))
+      return false;
+    *valueP = (*valueP << 4) | hexVal(s[ix]);
   }
 
-  return 0;
+  return true;
 }
 
 
@@ -213,7 +231,7 @@ static int codepointToUtf8(unsigned int cp, char* out)
 //
 // corJsonP->jsonP points to the char AFTER the backslash.
 // Writes unescaped byte(s) to *writePP and advances both pointers.
-// Returns true on success, false on error (errorString set).
+// Returns true on success, false on error (errorString set, corJsonP->jsonP where it was).
 //
 static bool corJsonUnescapeChar(CorJson* corJsonP, char** writePP)
 {
@@ -230,66 +248,43 @@ static bool corJsonUnescapeChar(CorJson* corJsonP, char** writePP)
 
   case 'u':
   {
-    char u1 = corJsonP->jsonP[1];
-    char u2 = corJsonP->jsonP[2];
-    char u3 = corJsonP->jsonP[3];
-    char u4 = corJsonP->jsonP[4];
+    unsigned int cp;
+    unsigned int low;
+    int          len = 5;  // 'u' + 4 hex digits
 
-    if (isHexDigit(u1) && isHexDigit(u2) && isHexDigit(u3) && isHexDigit(u4))
+    if (hex4(&corJsonP->jsonP[1], &cp) == false)
     {
-      unsigned int cp = (hexVal(u1) << 12) | (hexVal(u2) << 8) | (hexVal(u3) << 4) | hexVal(u4);
-      corJsonP->jsonP += 5;  // 'u' + 4 hex digits
+      corJsonErrorStringSet(corJsonP, "JSON Parse Error: invalid escaped hexadecimal");
+      return false;
+    }
 
-      // High surrogate? Expect low surrogate next
-      if (cp >= 0xD800 && cp <= 0xDBFF)
+    // High surrogate? Expect low surrogate next
+    if ((cp >= 0xD800) && (cp <= 0xDBFF))
+    {
+      if ((corJsonP->jsonP[5] != '\\') || (corJsonP->jsonP[6] != 'u'))
       {
-        if (corJsonP->jsonP[0] == '\\' && corJsonP->jsonP[1] == 'u')
-        {
-          char l1 = corJsonP->jsonP[2];
-          char l2 = corJsonP->jsonP[3];
-          char l3 = corJsonP->jsonP[4];
-          char l4 = corJsonP->jsonP[5];
-
-          if (isHexDigit(l1) && isHexDigit(l2) && isHexDigit(l3) && isHexDigit(l4))
-          {
-            unsigned int low = (hexVal(l1) << 12) | (hexVal(l2) << 8) | (hexVal(l3) << 4) | hexVal(l4);
-
-            if (low >= 0xDC00 && low <= 0xDFFF)
-            {
-              cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
-              corJsonP->jsonP += 6;  // '\' + 'u' + 4 hex digits
-            }
-            else
-            {
-              corJsonErrorStringSet(corJsonP, "JSON Parse Error: invalid surrogate pair");
-              return false;
-            }
-          }
-          else
-          {
-            corJsonErrorStringSet(corJsonP, "JSON Parse Error: invalid surrogate pair");
-            return false;
-          }
-        }
-        else
-        {
-          corJsonErrorStringSet(corJsonP, "JSON Parse Error: missing low surrogate");
-          return false;
-        }
-      }
-      else if (cp >= 0xDC00 && cp <= 0xDFFF)
-      {
-        corJsonErrorStringSet(corJsonP, "JSON Parse Error: unexpected low surrogate");
+        corJsonErrorStringSet(corJsonP, "JSON Parse Error: missing low surrogate");
         return false;
       }
 
-      int bytes = codepointToUtf8(cp, *writePP);
-      *writePP += bytes;
-      return true;
+      if ((hex4(&corJsonP->jsonP[7], &low) == false) || (low < 0xDC00) || (low > 0xDFFF))
+      {
+        corJsonErrorStringSet(corJsonP, "JSON Parse Error: invalid surrogate pair");
+        return false;
+      }
+
+      cp   = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+      len += 6;  // '\' + 'u' + 4 hex digits
+    }
+    else if ((cp >= 0xDC00) && (cp <= 0xDFFF))
+    {
+      corJsonErrorStringSet(corJsonP, "JSON Parse Error: unexpected low surrogate");
+      return false;
     }
 
-    corJsonErrorStringSet(corJsonP, "JSON Parse Error: invalid escaped hexadecimal");
-    return false;
+    corJsonP->jsonP += len;
+    *writePP        += codepointToUtf8(cp, *writePP);
+    return true;
   }
 
   default:
@@ -719,10 +714,6 @@ static CorJsonStatus corJsonParseValue(CorJson* corJsonP, CorNode* nodeP COR_JSO
     COR_JSON_ERR(corJsonP, 1);
     return CorJsonParseError;
   }
-
-  COR_E("PARSE ERROR");
-  COR_JSON_ERR(corJsonP, 1);
-  return CorJsonParseError;
 }
 
 
@@ -872,7 +863,7 @@ static CorNode* corJsonParseMember(CorJson* corJsonP, CorNode* objectP)
   if (*corJsonP->jsonP != ':')
   {
     corJsonErrorStringSet(corJsonP, "JSON Parse Error: no colon found after name of member");
-    COR_E(corJsonP->errorString);
+    COR_E("%s", corJsonP->errorString);
     COR_JSON_ERR(corJsonP, 1);
     return NULL;
   }
@@ -884,7 +875,7 @@ static CorNode* corJsonParseMember(CorJson* corJsonP, CorNode* objectP)
   if (corJsonParseValue(corJsonP, nodeP COR_JSON_IN_ARRAY_FALSE) != CorJsonOk)
   {
     // corJsonP->errorString set by corJsonParseValue()
-    COR_E(corJsonP->errorString);
+    COR_E("%s", corJsonP->errorString);
     COR_JSON_ERR(corJsonP, 1);
     return NULL;
   }
@@ -896,61 +887,49 @@ static CorNode* corJsonParseMember(CorJson* corJsonP, CorNode* objectP)
 
 // -----------------------------------------------------------------------------
 //
-// corJsonParseArrayMember -
+// corJsonParseArrayMember - the next value of an array: corJsonParseArray has seen that it is not the ']'
 //
 static CorNode* corJsonParseArrayMember(CorJson* corJsonP, CorNode* arrayP)
 {
-  EAT_WHITESPACE(corJsonP->jsonP);
-
-  // NOT Empty array?
-  if (*corJsonP->jsonP != ']')
-  {
-    CorNode* nodeP;
+  CorNode* nodeP;
 
 #ifndef COR_JSON_DOM_ON
-    CorNode node;
-    nodeP = &node;
+  CorNode node;
+  nodeP = &node;
 #else
-    nodeP = (CorNode*) corAlloc(corJsonP->kallocP, sizeof(CorNode));
-    if (nodeP == NULL)
-    {
-      corJsonP->status = CorJsonAllocError;
-      corJsonErrorStringSet(corJsonP, "JSON Parse Error: out of memory");
-      return NULL;
-    }
-    memset(nodeP, 0, sizeof(CorNode));
+  nodeP = (CorNode*) corAlloc(corJsonP->kallocP, sizeof(CorNode));
+  if (nodeP == NULL)
+  {
+    corJsonP->status = CorJsonAllocError;
+    corJsonErrorStringSet(corJsonP, "JSON Parse Error: out of memory");
+    return NULL;
+  }
+  memset(nodeP, 0, sizeof(CorNode));
+
+  // Add node to its container (arrayP)
+  if (arrayP->value.head != NULL)
+    arrayP->value.tail->next = nodeP;
+  else
+    arrayP->value.head = nodeP;
+
+  // Point to the last child
+  arrayP->value.tail = nodeP;
 #endif
 
-#ifdef COR_JSON_DOM_ON
-    // Add node to its container (arrayP)
-    if (arrayP->value.head != NULL)
-      arrayP->value.tail->next = nodeP;
-    else
-      arrayP->value.head = nodeP;
-
-    // Point to the last child
-    arrayP->value.tail = nodeP;
-#endif
-
-    CorJsonStatus s;
-    COR_T(CorJsonTlParseObject, "corJsonParseArrayMember calling corJsonParseValue");
-    if ((s = corJsonParseValue(corJsonP, nodeP COR_JSON_IN_ARRAY_TRUE)) != CorJsonOk)
-    {
-      COR_E("corJsonParseValue returned %s for node '%s'", corJsonStatus(s), nodeP->name);
-      COR_JSON_ERR(corJsonP, 1);
-      return NULL;
-    }
-
-#ifdef KJ_LOG_ON
-    char v[64];
-    COR_T(CorJsonTlParseObject, "Parsed an ARRAY-member: '%s'", corTreeValue(nodeP, v, 64));
-#endif
-    return nodeP;
+  CorJsonStatus s;
+  COR_T(CorJsonTlParseObject, "corJsonParseArrayMember calling corJsonParseValue");
+  if ((s = corJsonParseValue(corJsonP, nodeP COR_JSON_IN_ARRAY_TRUE)) != CorJsonOk)
+  {
+    COR_E("corJsonParseValue returned %s for node '%s'", corJsonStatus(s), nodeP->name);
+    COR_JSON_ERR(corJsonP, 1);
+    return NULL;
   }
 
-  ++corJsonP->jsonP;
-
-  return arrayP;
+#ifdef KJ_LOG_ON
+  char v[64];
+  COR_T(CorJsonTlParseObject, "Parsed an ARRAY-member: '%s'", corTreeValue(nodeP, v, 64));
+#endif
+  return nodeP;
 }
 
 
@@ -985,7 +964,7 @@ static CorNode* corJsonParseObject(CorJson* corJsonP, CorNode* objNode COR_JSON_
     if (corJsonParseMember(corJsonP, objNode) == NULL)
     {
       COR_JSON_ERR(corJsonP, 1);
-      COR_E("corJsonParseMember returned NULL. Pos %d: '%s'", corJsonP->errorPos, corJsonP->jsonP);
+      COR_E("corJsonParseMember returned NULL. Pos %d: '%.80s'", corJsonP->errorPos, corJsonP->jsonP);
       return NULL;
     }
 
@@ -997,7 +976,7 @@ static CorNode* corJsonParseObject(CorJson* corJsonP, CorNode* objNode COR_JSON_
       if (corJsonP->errorString[0] == 0)
         corJsonErrorStringSet(corJsonP, "JSON Parse Error: expecting comma or end of object");
       COR_JSON_ERR(corJsonP, 1);
-      COR_E("Expected comma or end of object. Pos %d: '%s'", corJsonP->errorPos, corJsonP->jsonP);
+      COR_E("Expected comma or end of object. Pos %d: '%.80s'", corJsonP->errorPos, corJsonP->jsonP);
       return NULL;
     }
 
@@ -1039,13 +1018,6 @@ static CorNode* corJsonParseArray(CorJson* corJsonP, CorNode* arrNode COR_JSON_I
 
   while (1)
   {
-    if (*corJsonP->jsonP == ']')
-    {
-      ++corJsonP->jsonP;
-      COR_JSON_SAX(corJsonP, CorJsonArrayEnd, arrNode->name, NULL, inArray);
-      return arrNode;
-    }
-
     if (corJsonParseArrayMember(corJsonP, arrNode) == NULL)
     {
       COR_T(CorJsonTlParseArray, "Error parsing ArrayMember");
@@ -1102,11 +1074,19 @@ CorNode* corJsonParse(CorJson* corJsonP, char* json)
 {
   COR_T(CorJsonTlParse, "Parsing '%s'", json);
 
-  corJsonP->status = CorJsonOk;
+  //
+  // A CorJson parses many texts: the error of the one before - its text, line and "reported" - is not this one's
+  //
+  corJsonP->status         = CorJsonOk;
+  corJsonP->errorString[0] = 0;
+  corJsonP->errorPos       = 0;
+  corJsonP->errorReported  = false;
+  corJsonP->lineNo         = 1;
 
   if ((json == NULL) || (*json == 0))
   {
     corJsonP->status = CorJsonParseError;
+    corJsonErrorStringSet(corJsonP, "JSON Parse Error: no JSON text");
     COR_RE(NULL, "no json buffer");
   }
 
@@ -1115,6 +1095,7 @@ CorNode* corJsonParse(CorJson* corJsonP, char* json)
   if (top == NULL)
   {
     corJsonP->status = CorJsonAllocError;
+    corJsonErrorStringSet(corJsonP, "JSON Parse Error: out of memory");
     COR_RE(NULL, "out of memory");
   }
 

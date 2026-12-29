@@ -35,12 +35,19 @@ the order of an object's members. `CorJsonConfigSorted` (or
 member in order, so the tree is sorted; the renderers keep the tree's order.
 
 On a parse error `corJsonParse` returns NULL, with the reason in
-`corJsonP->errorString`, the position in `corJsonP->errorPos` and the line in
-`corJsonP->lineNo`. `corJsonP->status` says what kind of failure it was:
+`corJsonP->errorString`, the position in `corJsonP->errorPos` and the line, from
+1, in `corJsonP->lineNo` - each parse its own, also when one `CorJson` parses
+many texts. `corJsonP->status` says what kind of failure it was:
 `CorJsonMaxDepthExceeded` for a document nested deeper than 100 levels (arrays
 and objects, the top-level container is level 1 - the document itself may be
 valid JSON), `CorJsonAllocError` when the allocator ran out, `CorJsonParseError`
 for anything else. After a successful parse it is `CorJsonOk`.
+
+`corJsonRenderSize` and `corJsonFastRenderSize` give the size of the buffer to
+render into, the terminating NUL included - an upper bound. `INT_MAX` means that
+the text does not fit an int: it is not to be rendered. The renderers only read
+the tree. A string node without a string (`corTreeString(kaP, name, NULL)`) is
+rendered `null`.
 
 ## Numbers
 
@@ -79,3 +86,19 @@ it).
 ```sh
 make di          # libcorJson.a, libcorJson.so, and bin/corJson
 ```
+
+## Unit tests
+
+```sh
+make test                  # build and run them: obj/<build>/corJsonTest
+make test T=<text>         # only those with the text in their name (<file>.<test>)
+make test-san              # under the address and undefined-behaviour sanitizers
+make test-valgrind         # under valgrind: an error or a leak fails the test it is in
+make coverage              # the lines of each source file, and how many of them the tests ran
+make arm64-test            # built for aarch64, run under QEMU
+```
+
+The tests are in `test/`, on corBase's runner (corBase's README, "Unit tests"); `test/mocks.h` has the functions a test can
+replace. They link the sibling libraries (`../corTree`, `../corAlloc`, `../corLog`, `../corBase`), built. The texts they parse
+and the buffers they render into end at a page that can't be accessed (`test/testJson.h`): a byte too far is a crash, in any
+build. CI runs all of this for every pull request, on x86-64 and ARM, and the tests on macOS.

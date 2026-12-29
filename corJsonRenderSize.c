@@ -7,7 +7,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 //
-#include <stdio.h>                      // snprintf
+#include <limits.h>                     // INT_MAX
 #include <string.h>                     // strlen
 #include <math.h>                       // fabs, isfinite
 
@@ -123,14 +123,29 @@ static int escapedStringLen(const char* s)
 
 // -----------------------------------------------------------------------------
 //
-// renderSize -
+// sizeAsInt - INT_MAX for a size that is no int
 //
-static void renderSize(CorJson* corJsonP, CorNode* nodeP, int* accumulatedSizeP, int indentLevel, bool inVec)
+static int sizeAsInt(long long size)
+{
+  return (size > INT_MAX)? INT_MAX : (int) size;
+}
+
+
+
+// -----------------------------------------------------------------------------
+//
+// renderSize - an upper bound of what corJsonRender2 writes
+//
+// A container on one line is counted as if it had its lines. What it has more of is the space inside each bracket and
+// after each comma: they are counted for every container and comma as soon as an option can put one on one line.
+//
+static void renderSize(CorJson* corJsonP, CorNode* nodeP, long long* accumulatedSizeP, int indentLevel, bool inVec)
 {
   if (indentLevel > corJsonP->maxIndentLevel)
     indentLevel = corJsonP->maxIndentLevel;
 
   int indentLen = indentLevel * corJsonP->spacesPerIndent;
+  int oneLine   = (corJsonP->arraysOnOneLine || corJsonP->shortArraysOnOneLine || corJsonP->objectsOnOneLine || corJsonP->shortObjectsOnOneLine)? 1 : 0;
 
   if (nodeP->type == CorObject)
   {
@@ -138,9 +153,10 @@ static void renderSize(CorJson* corJsonP, CorNode* nodeP, int* accumulatedSizeP,
 
     if (inVec == false)
     {
-      *accumulatedSizeP += 1 + escapedStringLen(nodeP->name) + strlen(corJsonP->stringBeforeColon) + 1;
+      *accumulatedSizeP += 1 + escapedStringLen(nodeP->name) + 1;
+      *accumulatedSizeP += strlen(corJsonP->stringBeforeColon) + 1;
 
-      if (corJsonP->objectStartBracketOnNewLine == false)
+      if ((corJsonP->objectStartBracketOnNewLine == false) || (oneLine == 1))
         *accumulatedSizeP += strlen(corJsonP->stringAfterColon);
     }
 
@@ -164,7 +180,7 @@ static void renderSize(CorJson* corJsonP, CorNode* nodeP, int* accumulatedSizeP,
       *accumulatedSizeP += indentLen;
     }
 
-    *accumulatedSizeP += 1;  // '}'
+    *accumulatedSizeP += 1 + 2 * oneLine;  // '}'
   }
   else if (nodeP->type == CorArray)
   {
@@ -175,7 +191,7 @@ static void renderSize(CorJson* corJsonP, CorNode* nodeP, int* accumulatedSizeP,
       *accumulatedSizeP += 1 + escapedStringLen(nodeP->name) + 1;
       *accumulatedSizeP += strlen(corJsonP->stringBeforeColon) + 1;
 
-      if (corJsonP->arrayStartBracketOnNewLine == false)
+      if ((corJsonP->arrayStartBracketOnNewLine == false) || (oneLine == 1))
         *accumulatedSizeP += strlen(corJsonP->stringAfterColon);
     }
 
@@ -203,7 +219,7 @@ static void renderSize(CorJson* corJsonP, CorNode* nodeP, int* accumulatedSizeP,
       *accumulatedSizeP += indentLen;
     }
 
-    *accumulatedSizeP += 1;  // ']'
+    *accumulatedSizeP += 1 + 2 * oneLine;  // ']'
   }
   else if (nodeP->type == CorString)
   {
@@ -215,7 +231,7 @@ static void renderSize(CorJson* corJsonP, CorNode* nodeP, int* accumulatedSizeP,
       *accumulatedSizeP += strlen(corJsonP->stringBeforeColon) + 1 + strlen(corJsonP->stringAfterColon);
     }
 
-    *accumulatedSizeP += 1 + escapedStringLen(nodeP->value.s) + 1;
+    *accumulatedSizeP += (nodeP->value.s != NULL)? 1 + escapedStringLen(nodeP->value.s) + 1 : 4;  // no string: null
   }
   else if (nodeP->type == CorInt)
   {
@@ -269,7 +285,7 @@ static void renderSize(CorJson* corJsonP, CorNode* nodeP, int* accumulatedSizeP,
   if (nodeP->next != NULL)
   {
     *accumulatedSizeP += 1;  // ','
-    if (corJsonP->spaceAfterComma == true)
+    if ((corJsonP->spaceAfterComma == true) || (oneLine == 1))
       *accumulatedSizeP += 1;  // ' '
 
     *accumulatedSizeP += strlen(corJsonP->nlString);
@@ -285,15 +301,14 @@ extern void corJsonIndentLevelInit(CorJson* corJsonP);  // From corJsonRender.c
 //
 int corJsonRenderSize(CorJson* corJsonP, CorNode* nodeP)
 {
-  int accumulatedSize = 3;  // Adding 3 bytes as "extra"
+  long long accumulatedSize = 3;  // Adding 3 bytes as "extra"
 
-  if (corJsonP->spacesPerIndent != 0)
-    corJsonIndentLevelInit(corJsonP);
+  corJsonIndentLevelInit(corJsonP);
 
   if ((nodeP->type != CorObject) && (nodeP->type != CorArray))
   {
     renderSize(corJsonP, nodeP, &accumulatedSize, 0, true);
-    return accumulatedSize;
+    return sizeAsInt(accumulatedSize);
   }
 
   CorNode* childP = nodeP->value.head;
@@ -320,7 +335,7 @@ int corJsonRenderSize(CorJson* corJsonP, CorNode* nodeP)
   // A last newline is appended at the end
   accumulatedSize += strlen(corJsonP->nlString);
 
-  return accumulatedSize + accumulatedSize / 20;  // Adding 5% for security
+  return sizeAsInt(accumulatedSize + accumulatedSize / 20);  // Adding 5% for security
 }
 
 
@@ -329,41 +344,29 @@ int corJsonRenderSize(CorJson* corJsonP, CorNode* nodeP)
 //
 // fastRenderSize -
 //
-static void fastRenderSize(int* accumulatedSizeP, CorNode* nodeP, bool inVec)
+static long long fastRenderSize(CorNode* nodeP, bool inVec)
 {
+  long long size = (nodeP->next != NULL)? 1 : 0;  // ','
+
   if (inVec == false)
-    *accumulatedSizeP += escapedStringLen(nodeP->name) + 3; // "NAME":
+    size += escapedStringLen(nodeP->name) + 3; // "NAME":
 
-  if (nodeP->type == CorObject)
+  if ((nodeP->type == CorObject) || (nodeP->type == CorArray))
   {
-    *accumulatedSizeP += 2;  // '{' + '}'
+    bool isVec = (nodeP->type == CorArray)? true : false;
 
-    CorNode* nP = nodeP->value.head;
-    while (nP != NULL)
-    {
-      fastRenderSize(accumulatedSizeP, nP, false);
-      nP = nP->next;
-    }
+    size += 2;  // '{' + '}' or '[' + ']'
+
+    for (CorNode* nP = nodeP->value.head; nP != NULL; nP = nP->next)
+      size += fastRenderSize(nP, isVec);
   }
-  else if (nodeP->type == CorArray)
-  {
-    *accumulatedSizeP += 2;  // '[' + ']'
+  else if (nodeP->type == CorString)   size += (nodeP->value.s != NULL)? escapedStringLen(nodeP->value.s) + 2 : 4;  // "VALUE" or null
+  else if (nodeP->type == CorInt)      size += countIntSize(nodeP->value.i);
+  else if (nodeP->type == CorFloat)    size += countFloatSize(nodeP->value.f);
+  else if (nodeP->type == CorBoolean)  size += (nodeP->value.b == true)? 4 : 5;
+  else if (nodeP->type == CorNull)     size += 4;
 
-    CorNode* nP = nodeP->value.head;
-    while (nP != NULL)
-    {
-      fastRenderSize(accumulatedSizeP, nP, true);
-      nP = nP->next;
-    }
-  }
-  else if (nodeP->type == CorString)   *accumulatedSizeP += escapedStringLen(nodeP->value.s) + 2;  // "VALUE"
-  else if (nodeP->type == CorInt)      *accumulatedSizeP += countIntSize(nodeP->value.i);
-  else if (nodeP->type == CorFloat)    *accumulatedSizeP += countFloatSize(nodeP->value.f);
-  else if (nodeP->type == CorBoolean)  *accumulatedSizeP += (nodeP->value.b == true)? 4 : 5;
-  else if (nodeP->type == CorNull)     *accumulatedSizeP += 4;
-
-  if (nodeP->next != NULL)
-    *accumulatedSizeP += 1;  // ','
+  return size;
 }
 
 
@@ -374,13 +377,10 @@ static void fastRenderSize(int* accumulatedSizeP, CorNode* nodeP, bool inVec)
 //
 int corJsonFastRenderSize(CorNode* nodeP)
 {
-  int accumulatedSize = 3;  // Adding 3 bytes as "extra"
+  long long accumulatedSize = 3;  // Adding 3 bytes as "extra"
 
   if ((nodeP->type != CorObject) && (nodeP->type != CorArray))
-  {
-    fastRenderSize(&accumulatedSize, nodeP, true);
-    return accumulatedSize;
-  }
+    return sizeAsInt(accumulatedSize + fastRenderSize(nodeP, true));
 
   CorNode* childP = nodeP->value.head;
   bool   isVec  = (nodeP->type == CorArray)? true : false;
@@ -389,9 +389,9 @@ int corJsonFastRenderSize(CorNode* nodeP)
 
   while (childP != NULL)
   {
-    fastRenderSize(&accumulatedSize, childP, isVec);
+    accumulatedSize += fastRenderSize(childP, isVec);
     childP = childP->next;
   }
 
-  return accumulatedSize + accumulatedSize / 20;  // Adding 5% for security
+  return sizeAsInt(accumulatedSize + accumulatedSize / 20);  // Adding 5% for security
 }

@@ -7,12 +7,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 //
-#include <stdlib.h>                     // atoi
+#include <limits.h>                     // INT_MAX
+#include <stdlib.h>                     // atoi, strtol
 #include <string.h>                     // strlen
 #include <stdio.h>                      // sprintf
 
 #include <stdbool.h>                         // bool
 
+#include "corAlloc/corAlloc.h"          // corAlloc
 #include "corJson/CorJson.h"                // CorJson struct
 #include "corJson/CorJsonStatus.h"             // CorJsonStatus
 #include "corTree/corTreeBuilder.h"            // corTreeChildAddSorted
@@ -50,7 +52,11 @@ CorJsonStatus corJsonConfig(CorJson* corJsonP, CorJsonConfigItem item, char* val
     if (corJsonP->indentLevelBufferReady == true)
       return CorJsonAlreadyConfigured;
 
-    corJsonP->spacesPerIndent = atoi(value);
+    long spaces = strtol(value, NULL, 10);
+    if ((spaces < 0) || (spaces > INT_MAX))
+      return CorJsonBadParam;
+
+    corJsonP->spacesPerIndent = spaces;
     // corJsonIndentLevelInit(corJsonP) is called by corJsonRender
     break;
 
@@ -66,11 +72,11 @@ CorJsonStatus corJsonConfig(CorJson* corJsonP, CorJsonConfigItem item, char* val
     else
     {
       size_t len = strlen(value);
-      corJsonP->nlString = malloc(len + 1);
+      corJsonP->nlString = corAlloc(corJsonP->kallocP, len + 1);  // as the indentation strings: freed with the allocator
       if (corJsonP->nlString == NULL)
       {
         corJsonP->nlString = "";
-        return CorJsonBadParam;
+        return CorJsonAllocError;
       }
       memcpy(corJsonP->nlString, value, len + 1);
     }
